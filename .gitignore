@@ -1,0 +1,10 @@
+_inbox/
+landing/**
+!landing/manifest.csv
+bronze/
+silver/
+gold/
+.venv/
+__pycache__/
+.pytest_cache/
+.DS_Store
