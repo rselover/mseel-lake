@@ -20,9 +20,9 @@ downloads              immutable      raw tables    cleaned,       analysis-read
 | Layer | State |
 |---|---|
 | Landing | Built and tested: `ingest/land.py` |
-| Bronze | Planned |
-| Silver | Planned |
-| Gold | Planned |
+| Bronze | Built and tested: `ingest/bronze.py` (production data and LAS well logs) |
+| Silver | Planned: typed, deduplicated, wells matched |
+| Gold | Planned: star schema with daily production as the fact table |
 
 ## The landing zone
 
@@ -80,6 +80,27 @@ python ingest/land.py --note "re-pull"   # same, with a note in the manifest
 python ingest/land.py --verify           # re-hash landing, compare to manifest
 ```
 
+## The bronze layer
+
+Bronze turns the landed zips into Delta tables without cleaning anything: values
+stay as the strings found in the files, and every row carries lineage back to the
+landed file it came from. Each run is a full rebuild.
+
+```bash
+python ingest/bronze.py
+```
+
+| Table | Rows | What it holds |
+|---|---|---|
+| `file_inventory` | 20,326 | Every file inside every landed zip (nested zips included), with size, hashes and a flag for placeholder files |
+| `production_raw` | 33,829 | Daily gas and water rows from the 12 production CSVs |
+| `las_file` | 48 | One row per distinct LAS well log (exact duplicates are loaded once) |
+| `las_header` | 6,342 | Every LAS header line: well info, parameters, curve definitions |
+| `las_data` | 12,510,720 | Every log value in long form (file, row, curve, value) |
+
+Images, PDFs, CT scans and binary DLIS logs stay in landing and appear only in
+`file_inventory`.
+
 ## Datasets landed so far
 
 | EDX dataset | Files | Size |
@@ -88,26 +109,31 @@ python ingest/land.py --verify           # re-hash landing, compare to manifest
 | [mseel-boggess-17pilot-well-data](https://edx.netl.doe.gov/dataset/mseel-boggess-17pilot-well-data) | 1 | 1.8 GB |
 | [mseel-mip-production](https://edx.netl.doe.gov/dataset/mseel-mip-production) | 1 | 1.3 MB |
 
-See [landing/manifest.csv](landing/manifest.csv) for hashes and timestamps.
+See [landing/manifest.csv](landing/manifest.csv) for hashes and timestamps, and
+[docs/data-notes.md](docs/data-notes.md) for known problems in the source data.
 
 ## Tests
 
 ```bash
 python -m venv .venv
-.venv/bin/pip install pytest
+.venv/bin/pip install -r requirements.txt
 .venv/bin/python -m pytest ingest/tests -q
 ```
 
 The tests run entirely in a temp directory and cover landing a file, duplicate
 detection, refusing to overwrite on a path collision, `--dry-run` changing nothing,
-and `--verify` catching a tampered, missing or unregistered file.
+and `--verify` catching a tampered, missing or unregistered file. The bronze tests
+build a small landing zone and check the inventory, stub detection, nested zips,
+LAS parsing across versions, duplicate handling and that a rebuild is idempotent.
 
 ## Repo layout
 
 ```
-ingest/      python code (land.py and its tests)
+ingest/      python code (land.py, bronze.py and their tests)
 landing/     immutable originals (only manifest.csv is tracked)
-bronze/ silver/ gold/   later layers (not yet built)
+bronze/      Delta tables built from landing (not tracked)
+silver/ gold/   later layers (not yet built)
+docs/        notes on the source data and its known problems
 ref/         small hand-maintained reference files
 _inbox/      drop zone for new downloads (not tracked)
 CLAUDE.md    design rules and spec for each layer

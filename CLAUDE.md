@@ -4,10 +4,10 @@ A small medallion-architecture data lake (landing → bronze → silver → gold
 Marcellus Shale Energy and Environment Laboratory (MSEEL) well data downloaded from
 NETL EDX (https://edx.netl.doe.gov). Python + DuckDB + Delta Lake, dbt-duckdb later.
 
-This file currently covers the **landing zone** only. Bronze/silver/gold sections come later.
+This file covers the **landing zone** and **bronze**, plus the planned silver/gold model.
 
-**Status:** landing is built (`ingest/land.py`, tests in `ingest/tests/`) and the first
-datasets are landed. `README.md` is the reader-facing overview; keep its status table
+**Status:** landing (`ingest/land.py`) and bronze (`ingest/bronze.py`) are built, with
+tests in `ingest/tests/`, and the first datasets are landed. Silver and gold are not built. `README.md` is the reader-facing overview; keep its status table
 and dataset list current when layers or datasets are added.
 
 ## Repo layout
@@ -18,10 +18,11 @@ mseel-lake/
   README.md
   _inbox/          # where the user drops new downloads (not tracked)
   landing/         # immutable archive of original files (not tracked)
-  bronze/          # (later)
+  bronze/          # Delta tables built by ingest/bronze.py (not tracked)
   silver/          # (later)
   gold/            # (later)
   ingest/          # python code
+  docs/            # data-notes.md: known problems in the source data (tracked)
   ref/             # small hand-maintained reference files (tracked)
   .gitignore
 ```
@@ -149,6 +150,66 @@ existing rows.
 On macOS a downloaded file remembers its origin:
 `mdls -name kMDItemWhereFroms <file>` shows the `https://edx.netl.doe.gov/dataset/<slug>`
 page it came from.
+
+## Source data problems
+
+Problems in the downloaded data are never fixed in landing. Record them in
+`docs/data-notes.md` and handle them in later layers. Known so far: 19,670 files in
+the Boggess 17 pilot bundle are 1,245-byte "404 not found" HTML pages under data file
+names (all the `.dcm` CT slices). Later layers must detect and skip these.
+
+Current bronze scope is **production data and LAS well logs** only.
+
+## Bronze
+
+Bronze turns landed files into Delta tables with **no cleaning**: values stay as the
+strings found in the file, plus lineage back to the landed file. Typing, renaming and
+well matching happen in silver.
+
+```
+python ingest/bronze.py      # full rebuild of every bronze table (overwrite)
+```
+
+- Needs `deltalake` and `pyarrow` (`requirements.txt`). `land.py` stays stdlib-only.
+- Every run is a full rebuild, so it is idempotent. `bronze/` is not tracked in git.
+- Landing is only read. Nested zips are extracted to a system temp folder.
+- A path inside a zip is written `outer.zip!/inner.zip!/file.csv` (`member_path`).
+- Only landed files ending `.zip` are walked. A `.docx`/`.xlsx` is one file.
+- Exact duplicate files (same sha256) are parsed once; `file_inventory` still lists
+  every copy.
+- Stubs (see `docs/data-notes.md`) are flagged `is_stub` and never parsed.
+
+| table | grain | notes |
+|---|---|---|
+| `file_inventory` | one file inside a landed file | size, crc32, sha256 (files ≤ 64 MB), `is_stub`, `is_archive` |
+| `production_raw` | one CSV row | `date_raw`, `rate_raw`, `cum_raw` + the three original header strings; only datasets in `PRODUCTION_DATASETS` |
+| `las_file` | one distinct LAS file | lineage, curve count, data rows, `bad_rows` |
+| `las_header` | one header line | `section` (V/W/P/C/O), `item_index`, `mnemonic`, `unit`, `data`, `description`, `raw_line` |
+| `las_data` | one value | `row_number`, `curve_index` (= `item_index` of the `C` section), `value_raw` |
+
+LAS quirks bronze deliberately leaves alone:
+- LAS 1.2 writes `WELL. WELL: MIP 3H` (value after the colon); 2.0/3.0 write the value
+  before it. Bronze stores both `data` and `description`; silver picks.
+- Null markers differ per file (`-999.25`, `-9999`); they stay as text.
+- Curve mnemonics repeat within a file, so curves are identified by `curve_index`.
+
+## Planned model (silver → gold)
+
+Production is the fact table; the model is a star where the data allows it.
+
+- `fact_production_daily` — grain well × day: `gas_mcf`, `cum_gas_mmcf`,
+  `water_bbl`, `cum_water_bbl`. The `-3`/`-3a` and `-5`/`-5a` CSVs overlap; the
+  overlapping days are identical and must be deduplicated.
+- `dim_well` — one row per well, seeded from a hand-maintained `ref/wells.csv`
+  (name, API number, aliases). Wells seen so far: production has MIP-3H, 4H, 5H, 6H;
+  logs have MIP 3H (47-061-01707), MIP 3H ST01 (47-061-01717), MIP SW (47-061-01705)
+  and Boggess 17H (47-061-01812). Only MIP-3H has both.
+- `dim_date` — calendar.
+- `dim_log` — one row per distinct LAS file, with `well_key`, `match_method` and
+  depth range. **Well ↔ LAS matching is best-effort**: try the API/UWI digits, then
+  the well name, then the file name, then a manual override file in `ref/`. Record
+  which rule matched; never guess silently, leave `well_key` null if nothing matches.
+- `dim_curve` and `fact_log_reading` (log × curve × depth) hang off `dim_log`.
 
 ## Tests
 
