@@ -6,11 +6,16 @@ NETL EDX (https://edx.netl.doe.gov). Python + DuckDB + Delta Lake, dbt-duckdb la
 
 This file currently covers the **landing zone** only. Bronze/silver/gold sections come later.
 
+**Status:** landing is built (`ingest/land.py`, tests in `ingest/tests/`) and the first
+datasets are landed. `README.md` is the reader-facing overview; keep its status table
+and dataset list current when layers or datasets are added.
+
 ## Repo layout
 
 ```
 mseel-lake/
   CLAUDE.md
+  README.md
   _inbox/          # where the user drops new downloads (not tracked)
   landing/         # immutable archive of original files (not tracked)
   bronze/          # (later)
@@ -22,7 +27,7 @@ mseel-lake/
 ```
 
 `.gitignore` must include: `_inbox/`, `landing/**` except `landing/manifest.csv`,
-`bronze/`, `silver/`, `gold/`, `.venv/`, `__pycache__/`.
+`bronze/`, `silver/`, `gold/`, `.venv/`, `__pycache__/`, `.pytest_cache/`, `.DS_Store`.
 The manifest IS tracked in git.
 
 ## What landing is for
@@ -126,11 +131,34 @@ manifest, manifest rows with no file, and hash mismatches. It changes nothing.
 Appending to the manifest is the only allowed edit to it. Never rewrite or reorder
 existing rows.
 
+### Behaviour decided during implementation
+
+- `.DS_Store`, `Thumbs.db` and `desktop.ini` are ignored in the inbox and by `--verify`.
+- A file directly in `_inbox/` (not in a slug folder) is skipped and reported.
+- The copy goes to `<name>.partial` first and is renamed after the re-hash matches.
+- The manifest row is appended **before** the inbox copy is deleted, so a crash never
+  leaves a landed file with no source and no record.
+- An existing destination path stops the whole run (exit code 1), whether its content
+  differs or matches-but-is-unregistered. Remaining inbox files are left alone.
+- `--note` applies to every file landed in that run.
+- Empty folders are left behind in `_inbox/`.
+- Exit codes: `0` clean, `1` if landing hit an error or `--verify` found problems.
+
+### Finding the dataset slug
+
+On macOS a downloaded file remembers its origin:
+`mdls -name kMDItemWhereFroms <file>` shows the `https://edx.netl.doe.gov/dataset/<slug>`
+page it came from.
+
 ## Tests
 
 Add `ingest/tests/test_land.py` (pytest) that uses a temp directory to check:
 landing a file, the duplicate being skipped, no overwrite on a path collision,
 `--dry-run` changing nothing, and `--verify` catching a tampered file.
+
+Run with `.venv/bin/python -m pytest ingest/tests -q` (pytest lives in `.venv/`).
+`land()` and `verify()` take a `root` argument, and the CLI a hidden `--root`, so tests
+never touch the real `landing/`.
 
 ## Style
 
