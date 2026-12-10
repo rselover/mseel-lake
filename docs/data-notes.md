@@ -64,6 +64,26 @@ are to download the DICOM files individually from the EDX dataset page, if they 
 listed there, or to contact EDX support. Any new download lands under a new
 `ingest_date`; the existing file is never replaced.
 
+## Production CSV problems
+
+**Found:** 2026-12-10, while building silver.
+**Dataset:** `mseel-mip-production`
+
+- **Malformed cumulative values.** In some rows of the MIP-5H files the cumulative
+  column holds two numbers run together, e.g. `502.65502.64784` (apparently a rounded
+  and an unrounded copy of the same value). 61 well-days are affected, all between
+  May and August 2016. Silver leaves those cumulatives null and flags the day with
+  `has_unparseable_cum`; the daily rates on those days are fine.
+- **Thousands separators.** Some late-2020 values are written `1,351.31`. Silver strips
+  the commas.
+- **MIP-6H gas does not reconcile.** Summing the daily gas for MIP-6H gives about
+  1,414 MMCF, but the file's own reported cumulative ends at about 1,521 MMCF, a gap
+  of roughly 107 MMCF. The other three wells reconcile exactly. The cause is unknown;
+  possibly production before the first day in the file, or days missing from it.
+- **Zero-padded history.** The `-3a` and `-5a` files start on 2011-12-20 and hold
+  zeros up to 2015-12-02, where the `-3` and `-5` files begin. These are real rows in
+  the source and are kept.
+
 ## Other things worth knowing
 
 - **Zips inside zips.** Files are nested up to three zips deep

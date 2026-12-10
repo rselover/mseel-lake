@@ -1,0 +1,13 @@
+version: 2
+
+sources:
+  - name: bronze
+    description: Delta tables written by ingest/bronze.py. Raw strings plus lineage.
+    meta:
+      external_location: "delta_scan('bronze/{name}')"
+    tables:
+      - name: file_inventory
+      - name: production_raw
+      - name: las_file
+      - name: las_header
+      - name: las_data

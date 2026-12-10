@@ -92,6 +92,14 @@ def test_no_overwrite_on_path_collision(tmp_path: Path) -> None:
     assert (tmp_path / DEST_DIR / "a.zip").read_bytes() == b"original"
     assert clash.exists() and later.exists()  # run stopped, inbox untouched
     assert len(manifest_rows(tmp_path)) == 1
+
+
+def test_cli_exits_1_on_path_collision(tmp_path: Path) -> None:
+    # main() lands under today's date, so the first file must land on today's date too
+    drop(tmp_path, "a.zip", b"original")
+    land.land(tmp_path)
+    drop(tmp_path, "a.zip", b"different")
+
     assert land.main(["--root", str(tmp_path)]) == 1
 
 

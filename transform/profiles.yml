@@ -1,0 +1,10 @@
+# Run dbt from the repo root so the relative paths below resolve:
+#   dbt build --project-dir transform --profiles-dir transform
+mseel:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: warehouse/mseel.duckdb
+      extensions: [delta]
+      threads: 4

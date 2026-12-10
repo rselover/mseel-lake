@@ -1,0 +1,8 @@
+well_id,well_name,site,api_10,notes
+MIP-3H,MIP 3H,MIP,4706101707,
+MIP-3H-ST01,MIP 3H ST01,MIP,4706101717,Named MIP 3H ST01 in one LAS file with its own API number; kept as a separate well
+MIP-4H,MIP 4H,MIP,,API number not in the landed data
+MIP-5H,MIP 5H,MIP,,API number not in the landed data
+MIP-6H,MIP 6H,MIP,,API number not in the landed data
+MIP-SW,MIP SW,MIP,4706101705,Science well; core gamma ray log only
+BOGGESS-17H,Boggess 17H,Boggess,4706101812,Pilot hole logs; no production landed

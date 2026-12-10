@@ -4,6 +4,10 @@ landing/**
 bronze/
 silver/
 gold/
+warehouse/
+transform/target/
+transform/logs/
+transform/dbt_packages/
 .venv/
 __pycache__/
 .pytest_cache/

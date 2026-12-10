@@ -1,0 +1,26 @@
+name: mseel
+version: "1.0"
+config-version: 2
+profile: mseel
+
+model-paths: ["models"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+seed-paths: ["../ref"]
+
+models:
+  mseel:
+    staging:
+      +materialized: view
+      +schema: staging
+    silver:
+      +materialized: table
+      +schema: silver
+
+seeds:
+  mseel:
+    +schema: ref
+    wells:
+      +column_types: {api_10: varchar}
+    las_well_overrides:
+      +column_types: {content_sha256: varchar, well_id: varchar, reason: varchar}

@@ -21,7 +21,7 @@ downloads              immutable      raw tables    cleaned,       analysis-read
 |---|---|
 | Landing | Built and tested: `ingest/land.py` |
 | Bronze | Built and tested: `ingest/bronze.py` (production data and LAS well logs) |
-| Silver | Planned: typed, deduplicated, wells matched |
+| Silver | Built and tested: dbt models in `transform/` (typed, deduplicated, wells matched) |
 | Gold | Planned: star schema with daily production as the fact table |
 
 ## The landing zone
@@ -101,6 +101,33 @@ python ingest/bronze.py
 Images, PDFs, CT scans and binary DLIS logs stay in landing and appear only in
 `file_inventory`.
 
+## The silver layer
+
+Silver is a [dbt](https://www.getdbt.com/) project (`transform/`) running on DuckDB. It
+reads the bronze Delta tables and builds typed, deduplicated tables, with each LAS log
+matched to a well.
+
+```bash
+mkdir -p warehouse
+dbt build --project-dir transform --profiles-dir transform
+```
+
+| Table | Rows | What it holds |
+|---|---|---|
+| `well` | 7 | Wells from the hand-maintained `ref/wells.csv` |
+| `production_daily` | 13,200 | Daily gas and water for MIP-3H, 4H, 5H and 6H, 2011-12-20 to 2020-12-31 |
+| `las_file` | 48 | Each LAS log with its well, API number, depth range and location |
+| `las_curve` | 2,227 | Curve definitions (mnemonic, unit, description) per log |
+| `las_reading` | 11,879,922 | Log values by file, curve and depth, with null markers removed |
+
+Well identifiers in the logs come in many spellings (`47-061-01707-00-00`,
+`47061017070000`, `MIP_3H`, `BOGGESS #17`). Silver matches each log to a well by API
+number first, then by name, and records which rule matched. All 48 logs match.
+
+dbt runs 16 data tests on every build: keys are unique and not null, every well
+reference resolves, overlapping production files agree, and no log has conflicting
+well identifiers.
+
 ## Datasets landed so far
 
 | EDX dataset | Files | Size |
@@ -132,9 +159,10 @@ LAS parsing across versions, duplicate handling and that a rebuild is idempotent
 ingest/      python code (land.py, bronze.py and their tests)
 landing/     immutable originals (only manifest.csv is tracked)
 bronze/      Delta tables built from landing (not tracked)
-silver/ gold/   later layers (not yet built)
+transform/   dbt project for silver (and gold, later)
+warehouse/   DuckDB database built by dbt (not tracked)
 docs/        notes on the source data and its known problems
-ref/         small hand-maintained reference files
+ref/         hand-maintained well list, aliases and match overrides
 _inbox/      drop zone for new downloads (not tracked)
 CLAUDE.md    design rules and spec for each layer
 ```

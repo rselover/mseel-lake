@@ -4,10 +4,10 @@ A small medallion-architecture data lake (landing → bronze → silver → gold
 Marcellus Shale Energy and Environment Laboratory (MSEEL) well data downloaded from
 NETL EDX (https://edx.netl.doe.gov). Python + DuckDB + Delta Lake, dbt-duckdb later.
 
-This file covers the **landing zone** and **bronze**, plus the planned silver/gold model.
+This file covers the **landing zone**, **bronze** and **silver**, plus the planned gold model.
 
-**Status:** landing (`ingest/land.py`) and bronze (`ingest/bronze.py`) are built, with
-tests in `ingest/tests/`, and the first datasets are landed. Silver and gold are not built. `README.md` is the reader-facing overview; keep its status table
+**Status:** landing (`ingest/land.py`), bronze (`ingest/bronze.py`) and silver (dbt, in
+`transform/`) are built and tested, and the first datasets are landed. Gold is not built. `README.md` is the reader-facing overview; keep its status table
 and dataset list current when layers or datasets are added.
 
 ## Repo layout
@@ -19,8 +19,8 @@ mseel-lake/
   _inbox/          # where the user drops new downloads (not tracked)
   landing/         # immutable archive of original files (not tracked)
   bronze/          # Delta tables built by ingest/bronze.py (not tracked)
-  silver/          # (later)
-  gold/            # (later)
+  transform/       # dbt project: silver tables now, gold views later
+  warehouse/       # mseel.duckdb, built by dbt (not tracked)
   ingest/          # python code
   docs/            # data-notes.md: known problems in the source data (tracked)
   ref/             # small hand-maintained reference files (tracked)
@@ -28,7 +28,7 @@ mseel-lake/
 ```
 
 `.gitignore` must include: `_inbox/`, `landing/**` except `landing/manifest.csv`,
-`bronze/`, `silver/`, `gold/`, `.venv/`, `__pycache__/`, `.pytest_cache/`, `.DS_Store`.
+`bronze/`, `silver/`, `gold/`, `warehouse/`, `transform/target/`, `transform/logs/`, `.venv/`, `__pycache__/`, `.pytest_cache/`, `.DS_Store`.
 The manifest IS tracked in git.
 
 ## What landing is for
@@ -193,9 +193,49 @@ LAS quirks bronze deliberately leaves alone:
 - Null markers differ per file (`-999.25`, `-9999`); they stay as text.
 - Curve mnemonics repeat within a file, so curves are identified by `curve_index`.
 
-## Planned model (silver → gold)
+## Silver
 
-Production is the fact table; the model is a star where the data allows it.
+Silver is a dbt-duckdb project in `transform/`. It reads the bronze Delta tables with
+`delta_scan` and builds typed tables in the DuckDB file `warehouse/mseel.duckdb`.
+
+```
+mkdir -p warehouse
+dbt build --project-dir transform --profiles-dir transform   # run from the repo root
+```
+
+- Run from the repo root: `profiles.yml` and the source locations use paths relative to it.
+- Schemas: `ref` (seeds from `ref/*.csv`), `staging` (views), `silver` (tables).
+- `ref/wells.csv`, `ref/well_aliases.csv` and `ref/las_well_overrides.csv` are the
+  hand-maintained well list, name aliases (upper-case letters and digits only) and
+  manual LAS-to-well overrides. Edit these, never the models, to fix a well match.
+
+| table | grain | notes |
+|---|---|---|
+| `silver.well` | well | from `ref/wells.csv`; API numbers for MIP-4H/5H/6H unknown |
+| `silver.production_daily` | well × day | gas, water, reported cumulatives; overlapping CSVs deduplicated |
+| `silver.las_file` | distinct LAS file | typed header attributes, lat/long (decimal only), `well_id`, `match_method`, `identity_conflict` |
+| `silver.las_curve` | file × curve | `curve_index` 0 is the depth index |
+| `silver.las_reading` | file × curve × depth | non-null numeric values only |
+
+Rules decided while building silver:
+- LAS header values: for LAS 1.x `~Well` items other than STRT/STOP/STEP/NULL the value
+  is the text after the colon; everywhere else it is the text before it.
+- Well matching order: manual override, API/UWI digits (first 10), well name (`WELL` or
+  `WN`), well name inside the file name (longest alias wins). All 48 files match today.
+- A LAS value within 0.06 of the file's NULL value is missing (a mudlog writes -999.2
+  for -999.25).
+- Reported cumulative values that are not numbers (two numbers run together) become
+  null and set `has_unparseable_cum`. Thousands separators are stripped.
+- `tests/assert_overlapping_production_agrees.sql` fails if overlapping CSVs ever disagree.
+
+## Planned model (gold)
+
+Production is the fact table; the model is a star where the data allows it. Gold is
+dbt models materialized as views over silver, in a `gold` schema.
+
+Decided 2026-12-08: **silver is built with dbt** (dbt-duckdb, reading the bronze Delta
+tables); **gold is views only**, no materialized tables. Dagster, if added, comes last
+as the orchestrator over land → bronze → dbt.
 
 - `fact_production_daily` — grain well × day: `gas_mcf`, `cum_gas_mmcf`,
   `water_bbl`, `cum_water_bbl`. The `-3`/`-3a` and `-5`/`-5a` CSVs overlap; the
