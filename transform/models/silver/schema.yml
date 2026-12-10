@@ -1,0 +1,61 @@
+version: 2
+
+models:
+  - name: well
+    description: One row per well, from ref/wells.csv.
+    columns:
+      - name: well_id
+        data_tests: [unique, not_null]
+
+  - name: production_daily
+    description: Daily gas and water per well; the fact data for gold.
+    data_tests:
+      - unique:
+          column_name: "well_id || '|' || production_date"
+    columns:
+      - name: well_id
+        data_tests:
+          - not_null
+          - relationships: {arguments: {to: ref('well'), field: well_id}}
+      - name: production_date
+        data_tests: [not_null]
+      - name: has_unparseable_cum
+        description: The reported cumulative value could not be read as a number (see docs/data-notes.md).
+
+  - name: las_file
+    description: One row per distinct LAS file, with header attributes and its matched well.
+    columns:
+      - name: content_sha256
+        data_tests: [unique, not_null]
+      - name: match_method
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [manual_override, api, well_name, file_name, unmatched]
+      - name: well_id
+        data_tests:
+          - relationships: {arguments: {to: ref('well'), field: well_id}}
+          - not_null:
+              config: {severity: warn}
+      - name: identity_conflict
+        data_tests:
+          - accepted_values:
+              arguments: {values: [false]}
+              config: {severity: warn}
+      - name: bad_rows
+        data_tests:
+          - accepted_values:
+              arguments: {values: [0]}
+              config: {severity: warn}
+
+  - name: las_curve
+    description: Curve definitions per LAS file.
+    data_tests:
+      - unique:
+          column_name: "content_sha256 || '|' || curve_index"
+
+  - name: las_reading
+    description: Log values in long form (file x curve x depth), nulls removed.
+    columns:
+      - name: depth
+        data_tests: [not_null]

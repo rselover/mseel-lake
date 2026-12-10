@@ -1,10 +1,10 @@
 _inbox/
 landing/**
 !landing/manifest.csv
-bronze/
-silver/
-gold/
-warehouse/
+/bronze/
+/silver/
+/gold/
+/warehouse/
 transform/target/
 transform/logs/
 transform/dbt_packages/
@@ -12,3 +12,4 @@ transform/dbt_packages/
 __pycache__/
 .pytest_cache/
 .DS_Store
+transform/.user.yml
